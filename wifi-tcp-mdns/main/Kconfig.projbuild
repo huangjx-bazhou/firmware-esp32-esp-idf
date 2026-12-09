@@ -2,7 +2,7 @@ menu "WiFi Configuration"
 
     config ESP_WIFI_SSID
         string "WiFi SSID"
-        default "mario"
+        default "GLOYU52"
         help
             SSID (network name) for the example to connect to.
 
@@ -71,7 +71,7 @@ endmenu
 menu "TCP Server Configuration"
     config ESP_SERVER_IP
         string "IP"
-        default "172.31.99.230"
+        default "192.168.8.230"
         help
             IP address of the TCP server for the client to connect to.
 
