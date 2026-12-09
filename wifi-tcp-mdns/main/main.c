@@ -1,7 +1,9 @@
 #include <arpa/inet.h>
+#include <driver/gpio.h>
 #include <driver/uart.h>
 #include <esp_event.h>
 #include <esp_log.h>
+#include <esp_pm.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <freertos/event_groups.h>
@@ -67,6 +69,18 @@
 #define TCP_RECV_TASK_PRIO 8
 #define TCP_SOCKET_QUEUE_LEN 1
 #define TCP_UART_RINGBUF_SIZE (1024 * 1) // 1KB的环形缓冲区
+#define WIFI_LED_GPIO GPIO_NUM_14
+#define WIFI_LED_TASK_STACK 2048
+#define WIFI_LED_TASK_PRIO 5
+#define WIFI_LED_SLOW_BLINK_MS 1000
+#define WIFI_LED_FAST_BLINK_MS 100
+#define WIFI_LED_TX_FLASH_HOLD_MS 600
+
+typedef enum {
+  WIFI_LED_MODE_OFF = 0,
+  WIFI_LED_MODE_ON,
+  WIFI_LED_MODE_SLOW_BLINK,
+} wifi_led_mode_t;
 
 static QueueHandle_t uart_event_queue = NULL;
 static RingbufHandle_t uart_tcp_ringbuf = NULL;
@@ -76,10 +90,81 @@ static TaskHandle_t uart_tx_task_handle = NULL;
 static TaskHandle_t tcp_connect_task_handle = NULL;
 static TaskHandle_t tcp_send_task_handle = NULL;
 static TaskHandle_t tcp_recv_task_handle = NULL;
+static TaskHandle_t wifi_led_task_handle = NULL;
 static EventGroupHandle_t tcp_connect_event_group = NULL;
 static QueueHandle_t tcp_send_socket_queue = NULL;
 static QueueHandle_t tcp_recv_socket_queue = NULL;
 static atomic_int socket_atomic = -1;
+static atomic_int wifi_led_mode_atomic = WIFI_LED_MODE_SLOW_BLINK;
+static atomic_uint wifi_led_last_tcp_tx_tick_atomic = 0;
+
+/**
+ * @brief Wi-Fi状态LED任务
+ */
+static void wifi_led_task(void *arg) {
+  (void)arg;
+  int blink_level = 0;
+  const TickType_t tx_flash_hold_ticks =
+      pdMS_TO_TICKS(WIFI_LED_TX_FLASH_HOLD_MS);
+
+  while (1) {
+    wifi_led_mode_t mode = (wifi_led_mode_t)atomic_load(&wifi_led_mode_atomic);
+    TickType_t now_ticks = xTaskGetTickCount();
+    TickType_t last_tx_ticks =
+        (TickType_t)atomic_load(&wifi_led_last_tcp_tx_tick_atomic);
+
+    // TCP发送活动优先显示快闪，发送空闲后再回到Wi-Fi状态指示
+    if ((last_tx_ticks != 0) &&
+        ((now_ticks - last_tx_ticks) <= tx_flash_hold_ticks)) {
+      blink_level = !blink_level;
+      gpio_set_level(WIFI_LED_GPIO, blink_level);
+      vTaskDelay(pdMS_TO_TICKS(WIFI_LED_FAST_BLINK_MS));
+      continue;
+    }
+
+    switch (mode) {
+    case WIFI_LED_MODE_ON:
+      blink_level = 1;
+      gpio_set_level(WIFI_LED_GPIO, 1);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      break;
+    case WIFI_LED_MODE_SLOW_BLINK:
+      blink_level = !blink_level;
+      gpio_set_level(WIFI_LED_GPIO, blink_level);
+      vTaskDelay(pdMS_TO_TICKS(WIFI_LED_SLOW_BLINK_MS));
+      break;
+    case WIFI_LED_MODE_OFF:
+    default:
+      blink_level = 0;
+      gpio_set_level(WIFI_LED_GPIO, 0);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      break;
+    }
+  }
+}
+
+/**
+ * @brief 初始化Wi-Fi状态LED
+ */
+static void wifi_led_init(void) {
+  gpio_config_t io_conf = {
+      .pin_bit_mask = 1ULL << WIFI_LED_GPIO,
+      .mode = GPIO_MODE_OUTPUT,
+      .pull_up_en = GPIO_PULLUP_DISABLE,
+      .pull_down_en = GPIO_PULLDOWN_DISABLE,
+      .intr_type = GPIO_INTR_DISABLE,
+  };
+
+  ESP_ERROR_CHECK(gpio_config(&io_conf));
+  // ESP_ERROR_CHECK(gpio_sleep_sel_dis(WIFI_LED_GPIO));
+  ESP_ERROR_CHECK(gpio_set_level(WIFI_LED_GPIO, 0));
+
+  if (pdPASS != xTaskCreate(wifi_led_task, "wifi_led_task", WIFI_LED_TASK_STACK,
+                            NULL, WIFI_LED_TASK_PRIO, &wifi_led_task_handle)) {
+    wifi_led_task_handle = NULL;
+    esp_restart();
+  }
+}
 
 /**
  * @brief UART事件处理任务
@@ -257,6 +342,8 @@ static void tcp_send_task(void *arg) {
           xEventGroupSetBits(tcp_connect_event_group, TCP_CONNECT_TRIGGER_BIT);
           break;
         } else {
+          atomic_store(&wifi_led_last_tcp_tx_tick_atomic,
+                       (unsigned int)xTaskGetTickCount());
           sent += n;
         }
       }
@@ -395,10 +482,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data) {
   switch (event_id) {
   case WIFI_EVENT_STA_START:
+    atomic_store(&wifi_led_mode_atomic, WIFI_LED_MODE_SLOW_BLINK);
     esp_wifi_connect();
     break;
   case WIFI_EVENT_STA_CONNECTED:
     ESP_LOGI(__func__, "connected to ap");
+    atomic_store(&wifi_led_mode_atomic, WIFI_LED_MODE_ON);
     /// TODO: 通知MCU连接AP成功
     break;
   case WIFI_EVENT_STA_DISCONNECTED:
@@ -407,6 +496,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
 
     ESP_LOGI(__func__, "disconnected from ap, reason: %d",
              sta_disconnected_event_data->reason);
+    atomic_store(&wifi_led_mode_atomic, WIFI_LED_MODE_SLOW_BLINK);
     /// TODO: 通知MCU已断开连接
 
     esp_wifi_connect();
@@ -418,6 +508,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     }
     break;
   case WIFI_EVENT_STA_STOP:
+    atomic_store(&wifi_led_mode_atomic, WIFI_LED_MODE_SLOW_BLINK);
     break;
   case WIFI_EVENT_STA_BEACON_OFFSET_UNSTABLE:
     wifi_event_sta_beacon_offset_unstable_t
@@ -577,13 +668,16 @@ void app_main(void) {
 #if CONFIG_PM_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE
   esp_pm_config_t pm_config;
   if (ESP_OK == esp_pm_get_configuration(&pm_config)) {
-    pm_config.light_sleep_enable = true;
+    pm_config.light_sleep_enable = false;
     esp_pm_configure(&pm_config);
   }
 #endif // CONFIG_PM_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE
 
   // Initialize default event loop (shared by all components)
   ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+  // Initialize Wi-Fi status LED
+  wifi_led_init();
 
   // Create ring buffer for UART-TCP communication
   uart_tcp_ringbuf =
