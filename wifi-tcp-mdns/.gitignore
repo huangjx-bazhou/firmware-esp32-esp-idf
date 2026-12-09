@@ -29,7 +29,7 @@ build/
 *.elf
 *.map
 flasher_args.json # Generated in build directory
-sdkconfig*
+sdkconfig
 
 # ESP-IDF dependencies
 # For older versions or manual component management

@@ -187,7 +187,7 @@ static void uart_event_task(void *arg) {
       // 接收缓冲区中的数据个数
       size_t remain = event.size;
 
-      ESP_LOGI(__func__, "UART received data, size=%d", remain);
+      // ESP_LOGI(__func__, "UART received data, size=%d", remain);
 
       // 循环读取
       while (remain > 0) {
@@ -206,15 +206,15 @@ static void uart_event_task(void *arg) {
     case UART_BUFFER_FULL: // UART Rx Ring Buffer满
 
       if (UART_BUFFER_FULL == event.type) {
-        ESP_LOGW(__func__, "UART RX ring buffer full");
+        // ESP_LOGW(__func__, "UART RX ring buffer full");
       } else {
-        ESP_LOGW(__func__, "UART RX FIFO overflow");
+        // ESP_LOGW(__func__, "UART RX FIFO overflow");
       }
 
       size_t buffered_data_len = 0;
       if (ESP_OK ==
           uart_get_buffered_data_len(UART_NUM_1, &buffered_data_len)) {
-        ESP_LOGI(__func__, "UART buffered data length: %d", buffered_data_len);
+        // ESP_LOGI(__func__, "UART buffered data length: %d", buffered_data_len);
 
         // 循环读取
         // TODO:
@@ -232,7 +232,7 @@ static void uart_event_task(void *arg) {
           buffered_data_len -= len;
         }
       } else {
-        ESP_LOGW(__func__, "Failed to get UART buffered data length");
+        // ESP_LOGW(__func__, "Failed to get UART buffered data length");
       }
 
       break;
@@ -258,7 +258,7 @@ static void uart_tx_task(void *arg) {
       continue;
     }
 
-    ESP_LOGI(__func__, "UART TX task received data, size=%d", item_len);
+    // ESP_LOGI(__func__, "UART TX task received data, size=%d", item_len);
 
     size_t written = 0;
     while (written < item_len) {
@@ -324,7 +324,7 @@ static void tcp_send_task(void *arg) {
       continue;
     }
 
-    ESP_LOGI(__func__, "TCP send task got socket: %d", sock);
+    // ESP_LOGI(__func__, "TCP send task got socket: %d", sock);
 
     while (1) {
       size_t item_len = 0;
@@ -334,7 +334,7 @@ static void tcp_send_task(void *arg) {
         continue;
       }
 
-      ESP_LOGI(__func__, "TCP sending data, sock=%d, len=%d", sock, item_len);
+      // ESP_LOGI(__func__, "TCP sending data, sock=%d, len=%d", sock, item_len);
 
       size_t sent = 0;
       while (sent < item_len) {
@@ -372,12 +372,12 @@ static void tcp_recv_task(void *arg) {
       continue;
     }
 
-    ESP_LOGI(__func__, "TCP recv task got socket: %d", sock);
+    // ESP_LOGI(__func__, "TCP recv task got socket: %d", sock);
 
     while (1) {
       int len = recv(sock, data, sizeof(data), 0);
 
-      ESP_LOGI(__func__, "TCP received data, sock=%d, len=%d", sock, len);
+      // ESP_LOGI(__func__, "TCP received data, sock=%d, len=%d", sock, len);
 
       if (len <= 0) {
         sock = -1;
@@ -400,12 +400,12 @@ static void tcp_connect_task(void *arg) {
     xEventGroupWaitBits(tcp_connect_event_group, TCP_CONNECT_TRIGGER_BIT,
                         pdFALSE, pdFALSE, portMAX_DELAY);
 
-    ESP_LOGI(__func__, "TCP connect triggered");
+    // ESP_LOGI(__func__, "TCP connect triggered");
 
     int sock = atomic_load(&socket_atomic);
 
     if (sock >= 0) {
-      ESP_LOGI(__func__, "Closing existing socket: %d", sock);
+      // ESP_LOGI(__func__, "Closing existing socket: %d", sock);
       shutdown(sock, SHUT_RDWR);
       close(sock);
     }
@@ -428,13 +428,13 @@ static void tcp_connect_task(void *arg) {
         continue;
       }
 
-      ESP_LOGI(__func__, "Created socket, connecting to %s:%d",
-               CONFIG_ESP_SERVER_IP, CONFIG_ESP_SERVER_PORT);
+      // ESP_LOGI(__func__, "Created socket, connecting to %s:%d",
+      //          CONFIG_ESP_SERVER_IP, CONFIG_ESP_SERVER_PORT);
 
       int err = connect(sock, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
 
       if (0 == err) {
-        ESP_LOGI(__func__, "TCP connected, sock=%d", sock);
+        // ESP_LOGI(__func__, "TCP connected, sock=%d", sock);
 
         int send_sock = sock;
         int recv_sock = sock;
@@ -469,7 +469,7 @@ static void tcp_connect_task(void *arg) {
       close(sock);
 
       // 打印连接失败原因
-      ESP_LOGW(__func__, "TCP connect failed, sock=%d, err=%d", sock, errno);
+      // ESP_LOGW(__func__, "TCP connect failed, sock=%d, err=%d", sock, errno);
 
       // 连接失败，等待一段时间后重试
       vTaskDelay(pdMS_TO_TICKS(TCP_RETRY_DELAY_MS));
@@ -488,7 +488,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     esp_wifi_connect();
     break;
   case WIFI_EVENT_STA_CONNECTED:
-    ESP_LOGI(__func__, "connected to ap");
+    // ESP_LOGI(__func__, "connected to ap");
     atomic_store(&wifi_led_mode_atomic, WIFI_LED_MODE_ON);
     /// TODO: 通知MCU连接AP成功
     break;
@@ -496,8 +496,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     wifi_event_sta_disconnected_t *sta_disconnected_event_data =
         (wifi_event_sta_disconnected_t *)event_data;
 
-    ESP_LOGI(__func__, "disconnected from ap, reason: %d",
-             sta_disconnected_event_data->reason);
+    // ESP_LOGI(__func__, "disconnected from ap, reason: %d",
+    //          sta_disconnected_event_data->reason);
     atomic_store(&wifi_led_mode_atomic, WIFI_LED_MODE_SLOW_BLINK);
     /// TODO: 通知MCU已断开连接
 
@@ -516,8 +516,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     wifi_event_sta_beacon_offset_unstable_t
         *sta_beacon_offset_unstable_event_data =
             (wifi_event_sta_beacon_offset_unstable_t *)event_data;
-    ESP_LOGI(__func__, "unstable sample, beacon success rate: %.4f",
-             sta_beacon_offset_unstable_event_data->beacon_success_rate);
+    // ESP_LOGI(__func__, "unstable sample, beacon success rate: %.4f",
+    //          sta_beacon_offset_unstable_event_data->beacon_success_rate);
 #if CONFIG_ESP_WIFI_SLP_SAMPLE_BEACON_FEATURE
     esp_wifi_beacon_offset_sample_beacon();
 #endif
@@ -534,7 +534,7 @@ static void sta_got_ip_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data) {
 
   ip_event_got_ip_t *got_ip_event_data = (ip_event_got_ip_t *)event_data;
-  ESP_LOGI(__func__, "ip_changed: %d", got_ip_event_data->ip_changed);
+  // ESP_LOGI(__func__, "ip_changed: %d", got_ip_event_data->ip_changed);
 
   int sock = atomic_load(&socket_atomic);
   if (sock < 0) {
@@ -547,7 +547,7 @@ static void sta_got_ip_handler(void *arg, esp_event_base_t event_base,
  */
 static void sta_lost_ip_handler(void *arg, esp_event_base_t event_base,
                                 int32_t event_id, void *event_data) {
-  ESP_LOGI(__func__, "lost address");
+  // ESP_LOGI(__func__, "lost address");
 }
 
 /**
