@@ -192,7 +192,7 @@ static void uart_event_task(void *arg) {
       // 循环读取
       while (remain > 0) {
         size_t to_read = remain > sizeof(data) ? sizeof(data) : remain;
-        int len = uart_read_bytes(UART_NUM_0, data, to_read, 0);
+        int len = uart_read_bytes(UART_NUM_1, data, to_read, 0);
         if (len <= 0) {
           break;
         }
@@ -213,7 +213,7 @@ static void uart_event_task(void *arg) {
 
       size_t buffered_data_len = 0;
       if (ESP_OK ==
-          uart_get_buffered_data_len(UART_NUM_0, &buffered_data_len)) {
+          uart_get_buffered_data_len(UART_NUM_1, &buffered_data_len)) {
         ESP_LOGI(__func__, "UART buffered data length: %d", buffered_data_len);
 
         // 循环读取
@@ -224,7 +224,7 @@ static void uart_event_task(void *arg) {
         while (buffered_data_len > 0) {
           size_t to_read = buffered_data_len > sizeof(data) ? sizeof(data)
                                                             : buffered_data_len;
-          int len = uart_read_bytes(UART_NUM_0, data, to_read, 0);
+          int len = uart_read_bytes(UART_NUM_1, data, to_read, 0);
           if (len <= 0) {
             break;
           }
@@ -262,7 +262,7 @@ static void uart_tx_task(void *arg) {
 
     size_t written = 0;
     while (written < item_len) {
-      int n = uart_write_bytes(UART_NUM_0, (const char *)item + written,
+      int n = uart_write_bytes(UART_NUM_1, (const char *)item + written,
                                item_len - written);
       if (n <= 0) {
         break;
@@ -279,7 +279,7 @@ static void uart_tx_task(void *arg) {
  */
 static void uart_init() {
   // 安装驱动程序并启用事件队列
-  ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, UART_RX_BUF_SIZE,
+  ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1, UART_RX_BUF_SIZE,
                                       UART_TX_BUF_SIZE, UART_EVT_QUEUE_SIZE,
                                       &uart_event_queue, 0));
 
@@ -293,7 +293,9 @@ static void uart_init() {
                                .source_clk = UART_SCLK_DEFAULT,
                                .flags = {.allow_pd = 1}};
 
-  ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &uart_config));
+  ESP_ERROR_CHECK(uart_param_config(UART_NUM_1, &uart_config));
+
+  uart_set_pin(UART_NUM_1, 11, 12, 25, 24);
 
   if (pdPASS != xTaskCreate(uart_event_task, "uart_event_task",
                             UART_EVT_TASK_STACK, NULL, UART_EVT_TASK_PRIO,
